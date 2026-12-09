@@ -45,31 +45,62 @@ class ReportOptions:
     demo: bool = False
 
 
-def _name_matches(container_name: str, wanted: str) -> bool:
-    a, b = container_name.lower(), wanted.lower()
-    return a == b or a.endswith("/" + b) or b.endswith("/" + a)
+def _norm(name: str) -> str:
+    """Docker Hub official images appear both as ``nginx`` and ``library/nginx``."""
+    n = name.lower()
+    for prefix in ("docker.io/", "index.docker.io/"):
+        if n.startswith(prefix):
+            n = n[len(prefix) :]
+    return n[len("library/") :] if n.startswith("library/") else n
 
 
 def resolve_image(client: IssueSource, spec: ImageSpec) -> tuple[list[Container], list[str]]:
-    """Find the Aikido container rows for one requested image."""
-    rows = client.list_containers(name=spec.short_name, tag=spec.tag, status="all")
-    containers = [Container.from_api(r) for r in rows]
-    warnings: list[str] = []
+    """Find the Aikido container rows for one requested image.
 
-    exact = [c for c in containers if _name_matches(c.name, spec.name)]
-    if exact:
-        containers = exact
-    elif containers:
-        warnings.append(
-            f"No exact name match for '{spec.name}'; using {len(containers)} partial match(es)."
-        )
-    if spec.tag:
-        tagged = [c for c in containers if spec.tag in (c.tag, c.last_scanned_tag)]
-        if tagged:
-            containers = tagged
+    ``filter_name`` is a substring match and container rows may have an empty ``tag``
+    with only ``last_scanned_tag`` set, so the server is asked by name only and the
+    narrowing (exact name, then tag, then active) happens here.
+    """
+    rows = client.list_containers(name=spec.short_name, status="all")
+    candidates = [Container.from_api(r) for r in rows]
+    warnings: list[str] = []
+    wanted = spec.name.lower()
+
+    # 1. Name tiers, tried in order: exact, Docker Hub "library/" equivalence, then a
+    #    registry-prefix suffix (ghcr.io/acme/api vs acme/api). Within each tier, the tag
+    #    must match the repo's configured tag or the tag it last scanned; the first tier
+    #    with a match wins, so "nginx:1.25.3" can fall through to "library/nginx".
+    def tag_ok(c: Container) -> bool:
+        return not spec.tag or spec.tag in (c.tag, c.last_scanned_tag)
+
+    tiers = (
+        lambda c: c.name.lower() == wanted,
+        lambda c: _norm(c.name) == _norm(wanted),
+        lambda c: wanted.endswith("/" + c.name.lower()) or c.name.lower().endswith("/" + wanted),
+    )
+    containers: list[Container] = []
+    for name_ok in tiers:
+        containers = [c for c in candidates if name_ok(c) and tag_ok(c)]
+        if containers:
+            break
+
+    # 2. Untagged request matching several tags: prefer the default ("latest") tag.
+    if not spec.tag and len(containers) > 1:
+        default = [c for c in containers if (c.tag or "latest") == "latest"]
+        if default:
+            containers = default
+
+    # 3. Prefer active repos over inactive duplicates (e.g. the same image in a cluster).
+    active = [c for c in containers if c.is_active is not False]
+    if active:
+        containers = active
+
     if len(containers) > 1:
-        names = ", ".join(f"{c.registry or '?'}/{c.name}:{c.tag} (#{c.id})" for c in containers)
-        warnings.append(f"Multiple container repos matched; all are included: {names}.")
+        ids = ", ".join(f"#{c.id}" for c in containers)
+        warnings.append(
+            f"'{spec}' matched {len(containers)} container repos in Aikido ({ids}); "
+            "all are included. Use --container-id to pick one."
+        )
     return containers, warnings
 
 
@@ -87,8 +118,11 @@ def build_report(
         containers, warnings = resolve_image(client, spec)
         if not containers:
             images.append(ImageResult(spec=spec, container=None))
-        for c in containers:
-            images.append(ImageResult(spec=spec, container=c, warnings=list(warnings)))
+        for i, c in enumerate(containers):
+            # Attach spec-level warnings once, not to every matching repo.
+            images.append(
+                ImageResult(spec=spec, container=c, warnings=list(warnings) if i == 0 else [])
+            )
         log.info("Resolved %s -> %d container repo(s)", spec, len(containers))
 
     if container_ids:

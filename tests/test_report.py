@@ -39,7 +39,7 @@ def test_parse_timestamp_variants():
 
 
 def test_finding_tolerates_missing_fields_and_derives_severity():
-    f = Finding.from_api({"id": 1, "severity_score": 95, "patched_versions": ["1.2", "2.0"]})
+    f = Finding.from_api({"id": 1, "severity_score": 95, "patched_versions": ["1.2", " 2.0"]})
     assert f.severity == "critical"
     assert f.fixed_version == "1.2, 2.0"
     assert f.status == "open"
@@ -112,3 +112,57 @@ def test_bundled_logo_is_embedded():
     html = render_html(_demo_report())
     assert 'alt="Aikido Security"' in html
     assert "data:image/png;base64," in html
+
+
+def test_never_scanned_minus_one_is_none():
+    assert parse_timestamp(-1) is None
+    assert parse_timestamp("-1") is None
+
+
+class _RowsClient:
+    """Container rows shaped like the real Aikido API response."""
+
+    base_url = "https://app.aikido.dev"
+    rows = [
+        {"id": 1, "name": "nginx-web", "tag": "production-*", "last_scanned_tag": "main"},
+        {"id": 2, "name": "library/nginx", "tag": "latest", "last_scanned_tag": "latest"},
+        {"id": 3, "name": "library/nginx", "tag": "1.25.3-bookworm",
+         "last_scanned_tag": "1.25.3-bookworm"},
+        {"id": 4, "name": "nginx", "tag": "1.27-alpine", "last_scanned_tag": "1.27-alpine"},
+        {"id": 5, "name": "filter-lambda", "tag": "", "last_scanned_tag": "main"},
+        {"id": 6, "name": "httpd", "tag": "2.4.59-alpine", "last_scanned_tag": "2.4.59-alpine",
+         "is_active": True},
+        {"id": 7, "name": "httpd", "tag": "2.4.59-alpine", "last_scanned_tag": "2.4.59-alpine",
+         "is_active": False},
+        {"id": 8, "name": "aikidophp", "tag": "production", "last_scanned_tag": "",
+         "last_scanned_at": -1},
+    ]
+
+    def list_containers(self, *, name=None, tag=None, status="all"):
+        return [r for r in self.rows if not name or name in r["name"]]
+
+    def export_issues(self, ids, **_):
+        return []
+
+
+@pytest.mark.parametrize(
+    "ref, expected_ids",
+    [
+        ("library/nginx", [2]),           # untagged prefers latest, not nginx-web/nginx
+        ("nginx:1.27-alpine", [4]),
+        ("nginx:1.25.3-bookworm", [3]),   # Docker Hub library/ equivalence
+        ("filter-lambda:main", [5]),      # empty tag, matched on last_scanned_tag
+        ("httpd:2.4.59-alpine", [6]),     # active copy preferred over inactive duplicate
+    ],
+)
+def test_resolve_image_against_real_shapes(ref, expected_ids):
+    from aikido_report.pipeline import resolve_image
+
+    containers, _ = resolve_image(_RowsClient(), ImageSpec.parse(ref))
+    assert [c.id for c in containers] == expected_ids
+
+
+def test_never_scanned_image_warns():
+    report = build_report(_RowsClient(), [ImageSpec.parse("aikidophp:production")],
+                          ReportOptions())
+    assert report.images[0].warnings == ["No scan recorded for this image."]

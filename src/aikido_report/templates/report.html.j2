@@ -97,6 +97,7 @@
   .pill.open { background: color-mix(in srgb, var(--brand) 12%, #fff); color: var(--brand); }
   .pill.closed { background: #e8f7ee; color: var(--ok); }
   .ok { color: var(--ok); font-weight: 600; }
+  .kev { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #fff; background: var(--critical); vertical-align: 1px; }
   .bad { color: var(--high); font-weight: 600; }
 
   .callout { border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: 12px; padding: 14px 16px; }
@@ -159,13 +160,15 @@
     <p class="sub">Open vulnerabilities across {{ r.images | length }} container image{{ '' if r.images|length == 1 else 's' }}, as reported by Aikido Security.</p>
     {% set open = r.counts('open') %}
     <div class="tiles">
-      <div class="tile" style="--c: var(--brand)"><div class="n">{{ r.open_total }}</div><div class="l">Open findings</div></div>
+      <div class="tile" style="--c: var(--brand)"><div class="n">{{ r.open_total }}</div><div class="l">Open CVE findings</div></div>
       {% for s in r.severities_in_scope %}
       <div class="tile{% if not open[s] %} zero{% endif %}" style="--c: var(--{{ s }})"><div class="n">{{ open[s] }}</div><div class="l">{{ s }}</div></div>
       {% endfor %}
     </div>
     <div class="kv">
+      <span title="Aikido groups related findings, roughly one group per package to upgrade. This is the count shown in the Aikido UI.">Aikido issue groups <b>{{ r.open_groups }}</b></span>
       <span>Unique CVEs <b>{{ r.unique_cves }}</b></span>
+      <span>Actively exploited <b class="{{ 'bad' if r.exploited_open }}">{{ r.exploited_open }}</b></span>
       <span>Open with a fix available <b>{{ r.fixable_open }}</b></span>
       {% if r.status_filter != 'open' %}
         {% for st, n in r.status_counts.items() if n %}<span>{{ st | capitalize }} <b>{{ n }}</b></span>{% endfor %}
@@ -211,7 +214,7 @@
     <p class="sub">What Aikido actually scanned. The last scanned tag and digest can differ from the tag requested.</p>
     <table>
       <thead><tr>
-        <th>Image</th><th>Registry</th><th>Requested</th><th>Last scanned tag</th><th>Digest</th><th>Last scanned</th><th class="num">Open</th>
+        <th>Image</th><th>Registry</th><th>Requested</th><th>Last scanned tag</th><th>Digest</th><th>Last scanned</th><th class="num">Groups</th><th class="num">Open</th>
       </tr></thead>
       <tbody>
       {% for img in r.images %}{% set c = img.container %}
@@ -222,6 +225,7 @@
           <td class="mono">{% if c %}<span class="{{ 'bad' if img.spec.tag and c.last_scanned_tag and c.last_scanned_tag != img.spec.tag }}">{{ c.last_scanned_tag or '—' }}</span>{% else %}—{% endif %}</td>
           <td class="mono" title="{{ c.last_scanned_digest if c else '' }}">{{ (c.last_scanned_digest if c else None) | digest }}</td>
           <td>{% if c %}{{ c.last_scanned_at | dt('%d %b %Y') }}{% else %}<span class="bad">Not found</span>{% endif %}</td>
+          <td class="num muted">{{ img.group_count() }}</td>
           <td class="num"><b>{{ img.counts('open').values() | sum }}</b></td>
         </tr>
       {% endfor %}
@@ -236,6 +240,7 @@
       <div>
         <div class="eyebrow" style="margin:0;color:var(--ink-3)">Image {{ loop.index }} of {{ r.images | length }}</div>
         <h2>{{ img.label }}</h2>
+        {% if img.findings %}<div class="muted" style="font-size:13px">{{ img.counts('open').values() | sum }} open CVE findings in {{ img.group_count() }} Aikido issue group{{ '' if img.group_count() == 1 else 's' }}</div>{% endif %}
       </div>
       <div class="chips">{% for s in severities if counts[s] %}<span class="sev" style="--c: var(--{{ s }})">{{ counts[s] }} {{ s }}</span>{% endfor %}</div>
     </div>
@@ -263,6 +268,7 @@
           <td>{{ sev(f.severity) }}</td>
           <td class="wrap">
             {% if f.cve %}{% if f.advisory_url %}<a class="mono" href="{{ f.advisory_url }}" rel="noopener noreferrer">{{ f.cve }}</a>{% else %}<span class="mono">{{ f.cve }}</span>{% endif %}{% endif %}
+            {% if f.actively_exploited %}<span class="kev" title="Aikido reports this vulnerability as actively exploited in the wild">Actively exploited</span>{% endif %}
             {% if f.title and f.title != f.cve %}<div class="muted">{{ f.title }}</div>{% endif %}
             {% if f.cvss_vector %}<div class="muted mono">{{ f.cvss_vector }}</div>{% endif %}
           </td>
@@ -295,6 +301,7 @@
         <tr><td class="muted">Issue export</td><td class="mono">GET /api/public/v1/issues/export?filter_container_repo_ids=…&amp;filter_issue_type=docker_container&amp;filter_status={{ r.status_filter }}{% if r.severity_filter %}&amp;filter_severities={{ r.severity_filter | join(',') }}{% endif %}</td></tr>
         <tr><td class="muted">Status filter</td><td>{{ r.status_filter }}{% if r.status_filter == 'all' %} (includes closed, snoozed and ignored issues){% elif r.status_filter == 'open' %} (current exposure only){% endif %}</td></tr>
         <tr><td class="muted">Stale scan threshold</td><td>{{ r.stale_days }} days</td></tr>
+        <tr><td class="muted">Counting</td><td>Counts are individual CVE findings per image. The Aikido UI groups related findings into issue groups (roughly one per package to upgrade), so it shows smaller numbers; group counts are given alongside for reference.</td></tr>
         <tr><td class="muted">Severity</td><td>As assigned by Aikido, which may adjust CVSS based on reachability and context.</td></tr>
       </tbody>
     </table>

@@ -84,7 +84,9 @@ def test_export_batches_15_ids_and_paginates():
             return FakeResponse(200, [{"id": f"{ids[0]}-{n}"} for n in range(params["per_page"])])
         if params["page"] == 1:
             return FakeResponse(200, [{"id": f"{ids[0]}-tail"}])
-        raise AssertionError("should stop after a short page")
+        if params["page"] == 2:
+            return FakeResponse(200, [])
+        raise AssertionError("should stop after an empty page")
 
     client, _ = make_client(handler)
     import aikido_report.client as mod
@@ -110,6 +112,20 @@ def test_pagination_stops_on_repeated_page():
     rows = client.list_containers()
     assert len(rows) == 100
     assert sum(1 for c in session.calls if c[0] == "GET") == 2
+
+
+def test_pagination_survives_clamped_per_page():
+    """Real API: asking for 5 containers returns 20; a short page is not the last page."""
+    data = [{"id": n} for n in range(45)]
+
+    def handler(method, url, kw):
+        if token_ok(method, url):
+            return FakeResponse(200, {"access_token": "tok"})
+        page = kw["params"]["page"]
+        return FakeResponse(200, data[page * 20 : (page + 1) * 20])
+
+    client, _ = make_client(handler)
+    assert len(client.list_containers()) == 45
 
 
 def test_retries_on_429_then_succeeds():

@@ -21,7 +21,7 @@ def parse_timestamp(value: Any) -> datetime | None:
         return None
     if isinstance(value, str):
         text = value.strip()
-        if text.isdigit():
+        if text.lstrip("-").isdigit():
             return parse_timestamp(int(text))
         try:
             dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -29,6 +29,8 @@ def parse_timestamp(value: Any) -> datetime | None:
             return None
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     if isinstance(value, (int, float)):
+        if value <= 0:  # Aikido uses -1 for "never scanned"
+            return None
         seconds = value / 1000 if value > 1e12 else value
         return datetime.fromtimestamp(seconds, tz=timezone.utc)
     return None
@@ -105,6 +107,8 @@ class Finding:
     container_name: str | None
     cvss_vector: str | None = None
     more_info: str | None = None
+    exploitability: str | None = None
+    group_id: Any = None
     raw: dict = field(default_factory=dict, repr=False)
 
     @classmethod
@@ -117,7 +121,7 @@ class Finding:
         severity = str(_first(data, "severity", default="")).lower() or severity_from_score(score)
         fixed = _first(data, "patched_versions", "fixed_version", "fixed_versions")
         if isinstance(fixed, (list, tuple)):
-            fixed = ", ".join(str(v) for v in fixed)
+            fixed = ", ".join(str(v).strip() for v in fixed if str(v).strip()) or None
         return cls(
             id=data.get("id"),
             cve=_first(data, "cve_id", "cve", "vulnerability_id"),
@@ -134,17 +138,24 @@ class Finding:
             container_name=_first(data, "container_repo_name", "container_name"),
             cvss_vector=_first(data, "cvss_vector", "cvss"),
             more_info=_first(data, "more_info", "description"),
+            exploitability=_first(data, "exploitability"),
+            group_id=data.get("group_id"),
             raw=data,
         )
 
     @property
     def sort_key(self) -> tuple:
         return (
+            not self.actively_exploited,
             SEVERITY_RANK.get(self.severity, len(SEVERITIES)),
             -(self.score or 0),
             self.package or "",
             self.cve or "",
         )
+
+    @property
+    def actively_exploited(self) -> bool:
+        return (self.exploitability or "").lower() == "actively_exploited"
 
     @property
     def advisory_url(self) -> str | None:
@@ -200,8 +211,9 @@ class ImageResult:
     @property
     def label(self) -> str:
         if self.container:
-            tag = self.container.tag or self.spec.tag
-            return f"{self.container.name}:{tag}" if tag else self.container.name
+            c = self.container
+            tag = self.spec.tag or c.tag or c.last_scanned_tag
+            return f"{c.name}:{tag}" if tag else c.name
         return str(self.spec)
 
     @property
@@ -212,6 +224,14 @@ class ImageResult:
     def counts(self, status: str | None = "open") -> dict[str, int]:
         c = Counter(f.severity for f in self.findings if status is None or f.status == status)
         return {s: c.get(s, 0) for s in SEVERITIES}
+
+    def group_count(self, status: str | None = "open") -> int:
+        """Aikido issue groups (roughly one per package to upgrade), as the UI counts them."""
+        return len({
+            f.group_id
+            for f in self.findings
+            if f.group_id is not None and (status is None or f.status == status)
+        })
 
     @property
     def sorted_findings(self) -> list[Finding]:
@@ -283,6 +303,14 @@ class Report:
     @property
     def unique_cves(self) -> int:
         return len({f.cve for f in self.findings if f.cve and f.status == "open"})
+
+    @property
+    def open_groups(self) -> int:
+        return sum(img.group_count("open") for img in self.images)
+
+    @property
+    def exploited_open(self) -> int:
+        return sum(1 for f in self.findings if f.status == "open" and f.actively_exploited)
 
     @property
     def fixable_open(self) -> int:

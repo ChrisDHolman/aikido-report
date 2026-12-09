@@ -89,11 +89,27 @@ def build_parser() -> argparse.ArgumentParser:
                      help="also write one row per finding with scan evidence as CSV")
 
     conn = p.add_argument_group("connection")
-    conn.add_argument("--base-url", default=os.environ.get("AIKIDO_BASE_URL", DEFAULT_BASE_URL))
+    conn.add_argument("--env-file", type=Path, metavar="PATH",
+                      help="load AIKIDO_* variables from a dotenv file (keep it out of git)")
+    conn.add_argument("--base-url", default=None,
+                      help=f"API base URL (default $AIKIDO_BASE_URL or {DEFAULT_BASE_URL})")
     conn.add_argument("--timeout", type=float, default=60.0)
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
+
+
+def load_env_file(path: Path) -> None:
+    """Minimal dotenv loader: KEY=VALUE lines; existing environment variables win."""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().removeprefix("export ").strip()
+        value = value.strip().strip('"').strip("'")
+        if key.startswith("AIKIDO_"):
+            os.environ.setdefault(key, value)
 
 
 def _read_images_file(path: Path) -> list[str]:
@@ -106,6 +122,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(message)s")
+
+    if args.env_file:
+        try:
+            load_env_file(args.env_file)
+        except OSError as exc:
+            parser.error(f"cannot read --env-file: {exc}")
+    base_url = args.base_url or os.environ.get("AIKIDO_BASE_URL") or DEFAULT_BASE_URL
 
     raw_images = list(args.image)
     if args.images_file:
@@ -124,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
                 client_id=os.environ.get("AIKIDO_CLIENT_ID"),
                 client_secret=os.environ.get("AIKIDO_CLIENT_SECRET"),
                 token=os.environ.get("AIKIDO_TOKEN"),
-                base_url=args.base_url,
+                base_url=base_url,
                 timeout=args.timeout,
             )
         except AikidoError as exc:

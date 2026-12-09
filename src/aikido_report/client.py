@@ -190,10 +190,11 @@ class AikidoClient:
     def _paginate(
         self, path: str, params: dict[str, Any], per_page: int, keys: Sequence[str]
     ) -> list[dict]:
-        """Walk ``page``/``per_page`` until a short or repeated page.
+        """Walk ``page`` (0-based) until an empty or fully repeated page.
 
-        Rows are de-duplicated on ``id`` so it does not matter whether the API's page
-        numbering is 0- or 1-based.
+        The API may clamp ``per_page`` (asking for 5 containers returns 20), so a page
+        shorter than requested is not proof it was the last one. Rows are de-duplicated
+        on ``id`` as a guard against overlapping pages.
         """
         out: list[dict] = []
         seen: set[Any] = set()
@@ -209,7 +210,7 @@ class AikidoClient:
                     seen.add(rid)
                 out.append(row)
                 new += 1
-            if len(rows) < per_page or new == 0:
+            if not rows or new == 0:
                 break
         return out
 

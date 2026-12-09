@@ -104,6 +104,8 @@ def report_to_dict(report: Report) -> dict[str, Any]:
             "by_status": report.status_counts,
             "unique_open_cves": report.unique_cves,
             "open_with_fix": report.fixable_open,
+            "open_actively_exploited": report.exploited_open,
+            "open_issue_groups": report.open_groups,
         },
         "notes": report.notes,
         "images": [
@@ -123,6 +125,7 @@ def report_to_dict(report: Report) -> dict[str, Any]:
                 },
                 "warnings": img.warnings,
                 "open_by_severity": img.counts("open"),
+                "open_issue_groups": img.group_count("open"),
                 "findings": [
                     {
                         "id": f.id,
@@ -137,6 +140,8 @@ def report_to_dict(report: Report) -> dict[str, Any]:
                         "first_detected": _iso(f.first_detected),
                         "remediate_by": _iso(f.remediate_by),
                         "cvss_vector": f.cvss_vector,
+                        "exploitability": f.exploitability,
+                        "group_id": f.group_id,
                     }
                     for f in img.sorted_findings
                 ],
@@ -169,6 +174,7 @@ CSV_COLUMNS = [
     "status",
     "first_detected",
     "remediate_by",
+    "exploitability",
     "title",
 ]
 
@@ -207,6 +213,7 @@ def render_csv(report: Report) -> str:
                     "status": f.status,
                     "first_detected": _iso(f.first_detected) or "",
                     "remediate_by": _iso(f.remediate_by) or "",
+                    "exploitability": f.exploitability or "",
                     "title": f.title or "",
                 }
             ))

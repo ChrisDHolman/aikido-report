@@ -20,3 +20,18 @@ def test_missing_credentials_exit_code(monkeypatch, capsys):
         monkeypatch.delenv(var, raising=False)
     assert main(["-i", "acme/api:1.0"]) == 2
     assert "AIKIDO_CLIENT_ID" in capsys.readouterr().err
+
+
+def test_env_file_only_loads_aikido_vars(tmp_path, monkeypatch):
+    from aikido_report.cli import load_env_file
+
+    monkeypatch.delenv("AIKIDO_CLIENT_ID", raising=False)
+    monkeypatch.setenv("AIKIDO_CLIENT_SECRET", "from-env")
+    env = tmp_path / ".env"
+    env.write_text('# c\nAIKIDO_CLIENT_ID="abc"\nAIKIDO_CLIENT_SECRET=file\nPATH=evil\n')
+    load_env_file(env)
+    import os
+
+    assert os.environ["AIKIDO_CLIENT_ID"] == "abc"
+    assert os.environ["AIKIDO_CLIENT_SECRET"] == "from-env"
+    assert os.environ["PATH"] != "evil"

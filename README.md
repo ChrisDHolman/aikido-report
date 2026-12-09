@@ -37,6 +37,8 @@ export AIKIDO_CLIENT_SECRET=...
 # PowerShell:  $env:AIKIDO_CLIENT_ID="..."; $env:AIKIDO_CLIENT_SECRET="..."
 ```
 
+Or put them in a `.env` file (already git-ignored) and pass `--env-file .env`. Only `AIKIDO_*` keys are read, and variables already set in the environment take precedence.
+
 The tool exchanges these for a short-lived OAuth token (`POST /api/oauth/token`) and refreshes it as needed. You can set `AIKIDO_TOKEN` to an existing bearer token instead. Secrets are read only from the environment, never from command-line flags, so they don't end up in shell history.
 
 If your workspace is hosted in a different Aikido region, set `AIKIDO_BASE_URL` or pass `--base-url`.
@@ -77,6 +79,19 @@ aikido-report --images-file release.txt --status all
 | `--vendor-logo PATH` | Replace the Aikido wordmark with a logo file. |
 | `--brand-color HEX` | Accent colour (default Aikido purple `#6551F3`). |
 | `-o`, `--csv`, `--json` | Output paths. The HTML is fully self-contained (no external requests). |
+
+## How findings are counted
+
+The report counts **individual CVE findings per image**, as returned by the issues export. The Aikido UI groups related findings into **issue groups** (roughly one per package to upgrade), so its numbers are smaller. For example, an image with 316 CVE findings may show as 43 groups. The report gives the group count next to each image so the two can be reconciled. Findings that Aikido flags as **actively exploited** get a badge and are listed first.
+
+## How images are matched
+
+`filter_name` is a substring match, and some container repos have an empty `tag` with only `last_scanned_tag` set. The tool therefore asks the API by name and narrows the results itself:
+
+1. Exact name first, then Docker Hub equivalence (`nginx` = `library/nginx`), then a registry-prefix suffix (`ghcr.io/acme/api` matches `acme/api`). For each tier, the tag must equal the repo's `tag` or its `last_scanned_tag`.
+2. With no tag given, `latest` (or an empty tag) is preferred.
+3. Active repos are preferred over inactive duplicates.
+4. If several repos still match, all are included with a warning. Use `--container-id` to pick one.
 
 ## What's in the report
 
