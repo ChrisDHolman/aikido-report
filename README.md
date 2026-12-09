@@ -132,7 +132,7 @@ src/aikido_report/
 
 ## Branding note
 
-"Aikido" and the Aikido logo are trademarks of Aikido Security. The default theme uses Aikido's accent colour and a text wordmark. To use the official logo, drop the SVG at `src/aikido_report/assets/aikido-logo.svg` and it will be embedded automatically. Use the official logo only in line with Aikido's brand guidelines. Unless this project is published by Aikido itself, say clearly that it is a community tool.
+"Aikido" and the Aikido logo are trademarks of Aikido Security. The default theme uses Aikido's accent colour and the official inverted logo (`src/aikido_report/assets/aikido-logo.png`), embedded in each report. Override it with `--vendor-logo`. Use the official logo only in line with Aikido's brand guidelines. Unless this project is published by Aikido itself, say clearly that it is a community tool.
 
 ## License
 

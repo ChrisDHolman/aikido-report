@@ -40,11 +40,12 @@ def file_to_data_uri(path: str | Path) -> str:
 
 
 def bundled_vendor_logo() -> str | None:
-    """Use assets/aikido-logo.svg if the maintainer has dropped the official logo in."""
-    asset = resources.files("aikido_report").joinpath("assets/aikido-logo.svg")
-    if asset.is_file():
-        data = asset.read_bytes()
-        return "data:image/svg+xml;base64," + base64.b64encode(data).decode("ascii")
+    """Embed the bundled Aikido logo (assets/aikido-logo.svg or .png) if present."""
+    assets = resources.files("aikido_report").joinpath("assets")
+    for filename, mime in (("aikido-logo.svg", "image/svg+xml"), ("aikido-logo.png", "image/png")):
+        asset = assets.joinpath(filename)
+        if asset.is_file():
+            return f"data:{mime};base64," + base64.b64encode(asset.read_bytes()).decode("ascii")
     return None
 
 

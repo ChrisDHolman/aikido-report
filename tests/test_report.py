@@ -106,3 +106,9 @@ def test_json_roundtrip():
     data = json.loads(render_json(_demo_report()))
     assert data["summary"]["open_by_severity"]["critical"] == 2
     assert len(data["images"]) == 3
+
+
+def test_bundled_logo_is_embedded():
+    html = render_html(_demo_report())
+    assert 'alt="Aikido Security"' in html
+    assert "data:image/png;base64," in html
