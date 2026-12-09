@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Credentials and generated reports
+.env
+*.env
+aikido-report.html
+*.report.html
+sample.html
+sample.csv
+sample.json
